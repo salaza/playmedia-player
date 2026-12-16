@@ -49,7 +49,7 @@
       // Catch blocked IFrame API loads or silent Error 150/153 screens that fail to fire onError
       var watchdog = setTimeout(function () {
         if (!started) fallbackToWatch();
-      }, 6000);
+      }, 9000);
 
       window.onYouTubeIframeAPIReady = function () {
         if (fallenBack) return;
