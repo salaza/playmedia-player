@@ -46,10 +46,19 @@
         return;
       }
 
-      // Catch blocked IFrame API loads or silent Error 150/153 screens that fail to fire onError
-      var watchdog = setTimeout(function () {
+      // Catch blocked IFrame API loads or silent Error 150/153 screens before onReady fires
+      var readyWatchdog = setTimeout(function () {
         if (!started) fallbackToWatch();
-      }, 9000);
+      }, 4500);
+      var playWatchdog = null;
+
+      function clearWatchdogs() {
+        clearTimeout(readyWatchdog);
+        if (playWatchdog) {
+          clearTimeout(playWatchdog);
+          playWatchdog = null;
+        }
+      }
 
       window.onYouTubeIframeAPIReady = function () {
         if (fallenBack) return;
@@ -59,7 +68,7 @@
             height: "100%",
             videoId: vid,
             playerVars: {
-              autoplay: 1,
+              autoplay: 0,
               controls: 1,
               rel: 0,
               fs: 1,
@@ -72,20 +81,30 @@
             events: {
               onReady: function (e) {
                 if (fallenBack) return;
+                clearTimeout(readyWatchdog);
                 try {
                   if (typeof e.target.unMute === "function") e.target.unMute();
-                  e.target.playVideo();
                 } catch (_) {}
+                var title = "";
+                try {
+                  var data = e.target.getVideoData ? e.target.getVideoData() : null;
+                  title = (data && data.title) ? String(data.title) : "";
+                } catch (_) {}
+                window.location.hash = "#loaded" + (title ? "&title=" + encodeURIComponent(title) : "");
+                // If user-gesture click on the center play button does not start playback quickly, fall back to /watch
+                playWatchdog = setTimeout(function () {
+                  if (!started) fallbackToWatch();
+                }, 3500);
               },
               onError: function () {
-                clearTimeout(watchdog);
+                clearWatchdogs();
                 fallbackToWatch();
               },
               onStateChange: function (e) {
                 if (fallenBack || typeof YT === "undefined") return;
                 if (e.data === YT.PlayerState.PLAYING && !started) {
                   started = true;
-                  clearTimeout(watchdog);
+                  clearWatchdogs();
                   try {
                     if (startSec === 0 && typeof e.target.getCurrentTime === "function" && e.target.getCurrentTime() > 0.35) {
                       e.target.seekTo(0, true);
@@ -104,7 +123,7 @@
             }
           });
         } catch (_) {
-          clearTimeout(watchdog);
+          clearWatchdogs();
           fallbackToWatch();
         }
       };
