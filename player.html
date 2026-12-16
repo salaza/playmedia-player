@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>PlayMedia Player</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000000;
+    }
+    #player {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      border: 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="player"></div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var vid = (params.get("v") || "").trim();
+      var startSec = Math.max(0, parseInt(params.get("t") || "0", 10) || 0);
+      var fallenBack = false;
+      var started = false;
+      var player = null;
+
+      function fallbackToWatch() {
+        if (fallenBack || !vid) return;
+        fallenBack = true;
+        var url = "https://www.youtube.com/watch?v=" + encodeURIComponent(vid);
+        if (startSec > 0) url += "&t=" + startSec + "s";
+        window.location.replace(url);
+      }
+
+      if (!/^[A-Za-z0-9_-]{11}$/.test(vid)) {
+        return;
+      }
+
+      // Catch blocked IFrame API loads or silent Error 150/153 screens that fail to fire onError
+      var watchdog = setTimeout(function () {
+        if (!started) fallbackToWatch();
+      }, 6000);
+
+      window.onYouTubeIframeAPIReady = function () {
+        if (fallenBack) return;
+        try {
+          player = new YT.Player("player", {
+            width: "100%",
+            height: "100%",
+            videoId: vid,
+            playerVars: {
+              autoplay: 1,
+              controls: 1,
+              rel: 0,
+              fs: 1,
+              modestbranding: 1,
+              playsinline: 1,
+              iv_load_policy: 3,
+              start: startSec,
+              origin: window.location.origin
+            },
+            events: {
+              onReady: function (e) {
+                if (fallenBack) return;
+                try {
+                  if (typeof e.target.unMute === "function") e.target.unMute();
+                  e.target.playVideo();
+                } catch (_) {}
+              },
+              onError: function () {
+                clearTimeout(watchdog);
+                fallbackToWatch();
+              },
+              onStateChange: function (e) {
+                if (fallenBack || typeof YT === "undefined") return;
+                if (e.data === YT.PlayerState.PLAYING && !started) {
+                  started = true;
+                  clearTimeout(watchdog);
+                  try {
+                    if (startSec === 0 && typeof e.target.getCurrentTime === "function" && e.target.getCurrentTime() > 0.35) {
+                      e.target.seekTo(0, true);
+                    }
+                  } catch (_) {}
+                  var title = "";
+                  try {
+                    var data = e.target.getVideoData ? e.target.getVideoData() : null;
+                    title = (data && data.title) ? String(data.title) : "";
+                  } catch (_) {}
+                  window.location.hash = "#ready&title=" + encodeURIComponent(title);
+                } else if (e.data === YT.PlayerState.ENDED) {
+                  window.location.hash = "#ended";
+                }
+              }
+            }
+          });
+        } catch (_) {
+          clearTimeout(watchdog);
+          fallbackToWatch();
+        }
+      };
+
+      var tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      tag.onerror = function () {
+        clearTimeout(watchdog);
+        fallbackToWatch();
+      };
+      document.head.appendChild(tag);
+    })();
+  </script>
+</body>
+</html>
