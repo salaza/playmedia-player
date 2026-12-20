@@ -95,7 +95,7 @@
       // Catch blocked IFrame API loads or silent Error 150/153 screens before onReady fires
       var readyWatchdog = setTimeout(function () {
         if (!started) fallbackToWatch();
-      }, 4000);
+      }, 3500);
       var playWatchdog = null;
       var bufferWatchdog = null;
 
@@ -145,7 +145,7 @@
                 // If user-gesture click on the center play button never reaches BUFFERING/PLAYING, fall back to /watch
                 playWatchdog = setTimeout(function () {
                   if (!started && !bufferWatchdog) fallbackToWatch();
-                }, 2800);
+                }, 2200);
               },
               onError: function () {
                 clearWatchdogs();
@@ -162,7 +162,7 @@
                   if (!bufferWatchdog) {
                     bufferWatchdog = setTimeout(function () {
                       if (!started) fallbackToWatch();
-                    }, 9000);
+                    }, 3200);
                   }
                   try {
                     var data = e.target.getVideoData ? e.target.getVideoData() : null;
