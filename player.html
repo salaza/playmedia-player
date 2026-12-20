@@ -33,11 +33,16 @@
       var params = new URLSearchParams(window.location.search);
       var vid = (params.get("v") || "").trim();
       var startSec = Math.max(0, parseInt(params.get("t") || "0", 10) || 0);
+      var retryCount = Math.max(0, parseInt(params.get("r") || "0", 10) || 0);
+      var MAX_RETRIES = 25;
       var fallenBack = false;
       var started = false;
       var player = null;
       var cachedTitle = "";
+      var lastPlayTime = startSec;
+      var lastProgressWallTime = Date.now();
       var progressTimer = null;
+      var stallCheckTimer = null;
 
       function stopProgressTimer() {
         if (progressTimer) {
@@ -46,11 +51,22 @@
         }
       }
 
+      function stopStallTimer() {
+        if (stallCheckTimer) {
+          clearInterval(stallCheckTimer);
+          stallCheckTimer = null;
+        }
+      }
+
       function emitProgressHash() {
         if (fallenBack || !player || typeof player.getCurrentTime !== "function") return;
         try {
           var cur = player.getCurrentTime();
           if (typeof cur === "number" && isFinite(cur) && cur >= 0) {
+            if (cur > 0) {
+              lastPlayTime = cur;
+              lastProgressWallTime = Date.now();
+            }
             window.location.replace("#ready&p=" + cur.toFixed(1) + (cachedTitle ? "&title=" + encodeURIComponent(cachedTitle) : ""));
           }
         } catch (_) {}
@@ -82,10 +98,28 @@
       function fallbackToWatch() {
         if (fallenBack || !vid) return;
         fallenBack = true;
+        clearWatchdogs();
         stopProgressTimer();
+        stopStallTimer();
+        var resumeSec = Math.max(startSec, Math.floor(lastPlayTime));
         var url = "https://www.youtube.com/watch?v=" + encodeURIComponent(vid) + "&persist_hl=1&hl=is";
-        if (startSec > 0) url += "&t=" + startSec + "s";
+        if (resumeSec > 0) url += "&t=" + resumeSec + "s";
         window.location.replace(url);
+      }
+
+      function recoverMidStream() {
+        if (fallenBack || !vid) return;
+        var resumeSec = Math.max(startSec, Math.floor(lastPlayTime));
+        clearWatchdogs();
+        stopProgressTimer();
+        stopStallTimer();
+        if (retryCount < MAX_RETRIES) {
+          fallenBack = true;
+          var nextUrl = window.location.pathname + "?v=" + encodeURIComponent(vid) + "&t=" + resumeSec + "&sv=5&r=" + (retryCount + 1);
+          window.location.replace(nextUrl);
+        } else {
+          fallbackToWatch();
+        }
       }
 
       if (!/^[A-Za-z0-9_-]{11}$/.test(vid)) {
@@ -148,9 +182,13 @@
                 }, 2200);
               },
               onError: function () {
-                clearWatchdogs();
-                stopProgressTimer();
-                fallbackToWatch();
+                if (started) {
+                  recoverMidStream();
+                } else {
+                  clearWatchdogs();
+                  stopProgressTimer();
+                  fallbackToWatch();
+                }
               },
               onStateChange: function (e) {
                 if (fallenBack || typeof YT === "undefined") return;
@@ -188,6 +226,10 @@
                   try {
                     if (typeof e.target.getCurrentTime === "function") curNow = Math.max(0, e.target.getCurrentTime());
                   } catch (_) {}
+                  if (curNow > 0) {
+                    lastPlayTime = curNow;
+                  }
+                  lastProgressWallTime = Date.now();
                   window.location.hash = "#ready&p=" + curNow.toFixed(1) + (cachedTitle ? "&title=" + encodeURIComponent(cachedTitle) : "");
                   stopProgressTimer();
                   progressTimer = setInterval(function () {
@@ -195,8 +237,20 @@
                       emitProgressHash();
                     }
                   }, 1000);
+                  stopStallTimer();
+                  stallCheckTimer = setInterval(function () {
+                    if (fallenBack || !player || typeof player.getPlayerState !== "function") return;
+                    try {
+                      var st = player.getPlayerState();
+                      if ((st === YT.PlayerState.BUFFERING || st === YT.PlayerState.UNSTARTED) &&
+                          (Date.now() - lastProgressWallTime > 8500)) {
+                        recoverMidStream();
+                      }
+                    } catch (_) {}
+                  }, 2000);
                 } else if (e.data === YT.PlayerState.ENDED) {
                   stopProgressTimer();
+                  stopStallTimer();
                   window.location.hash = "#ended";
                 }
               }
@@ -212,7 +266,7 @@
       var tag = document.createElement("script");
       tag.src = "https://www.youtube.com/iframe_api";
       tag.onerror = function () {
-        clearTimeout(watchdog);
+        clearWatchdogs();
         fallbackToWatch();
       };
       document.head.appendChild(tag);
