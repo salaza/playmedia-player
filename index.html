@@ -4,7 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
-  <title>PlayMedia Player</title>
+  <link rel="preconnect" href="https://www.youtube.com" />
+  <link rel="preconnect" href="https://i.ytimg.com" />
+  <link rel="preconnect" href="https://www.google.com" />
+  <title>VibeMedia Player</title>
   <style>
     html, body {
       margin: 0;
@@ -80,7 +83,7 @@
         if (fallenBack || !vid) return;
         fallenBack = true;
         stopProgressTimer();
-        var url = "https://www.youtube.com/watch?v=" + encodeURIComponent(vid);
+        var url = "https://www.youtube.com/watch?v=" + encodeURIComponent(vid) + "&persist_hl=1&hl=is";
         if (startSec > 0) url += "&t=" + startSec + "s";
         window.location.replace(url);
       }
@@ -92,14 +95,19 @@
       // Catch blocked IFrame API loads or silent Error 150/153 screens before onReady fires
       var readyWatchdog = setTimeout(function () {
         if (!started) fallbackToWatch();
-      }, 4500);
+      }, 4000);
       var playWatchdog = null;
+      var bufferWatchdog = null;
 
       function clearWatchdogs() {
         clearTimeout(readyWatchdog);
         if (playWatchdog) {
           clearTimeout(playWatchdog);
           playWatchdog = null;
+        }
+        if (bufferWatchdog) {
+          clearTimeout(bufferWatchdog);
+          bufferWatchdog = null;
         }
       }
 
@@ -118,6 +126,7 @@
               modestbranding: 1,
               playsinline: 1,
               iv_load_policy: 3,
+              hl: "is",
               start: startSec,
               origin: window.location.origin
             },
@@ -133,10 +142,10 @@
                   cachedTitle = (data && data.title) ? String(data.title) : "";
                 } catch (_) {}
                 window.location.hash = "#loaded" + (cachedTitle ? "&title=" + encodeURIComponent(cachedTitle) : "");
-                // If user-gesture click on the center play button does not start playback quickly, fall back to /watch
+                // If user-gesture click on the center play button never reaches BUFFERING/PLAYING, fall back to /watch
                 playWatchdog = setTimeout(function () {
-                  if (!started) fallbackToWatch();
-                }, 3500);
+                  if (!started && !bufferWatchdog) fallbackToWatch();
+                }, 2800);
               },
               onError: function () {
                 clearWatchdogs();
@@ -145,7 +154,22 @@
               },
               onStateChange: function (e) {
                 if (fallenBack || typeof YT === "undefined") return;
-                if (e.data === YT.PlayerState.PLAYING && !started) {
+                if (e.data === YT.PlayerState.BUFFERING && !started) {
+                  if (playWatchdog) {
+                    clearTimeout(playWatchdog);
+                    playWatchdog = null;
+                  }
+                  if (!bufferWatchdog) {
+                    bufferWatchdog = setTimeout(function () {
+                      if (!started) fallbackToWatch();
+                    }, 9000);
+                  }
+                  try {
+                    var data = e.target.getVideoData ? e.target.getVideoData() : null;
+                    if (data && data.title) cachedTitle = String(data.title);
+                  } catch (_) {}
+                  window.location.hash = "#buffering" + (cachedTitle ? "&title=" + encodeURIComponent(cachedTitle) : "");
+                } else if (e.data === YT.PlayerState.PLAYING && !started) {
                   started = true;
                   clearWatchdogs();
                   try {
